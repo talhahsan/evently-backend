@@ -1,0 +1,54 @@
+paths:
+  /api/v1/users/me:
+    get:
+      tags: [Users - Authenticated]
+      summary: Get the current user profile
+      description: Returns the authenticated user's profile, organizer profile if present, and the latest notifications embedded in the profile payload.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Profile fetched successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileResponse'
+    patch:
+      tags: [Users - Authenticated]
+      summary: Update the current user profile
+      description: |
+        Updates attendee-facing fields and optionally upserts organizer profile fields in the same request.
+
+        Flow:
+        1. Read the current profile first if the client needs the latest organizer state.
+        2. Submit changed fields only.
+        3. Re-read `GET /api/v1/users/me` if the client wants the latest notification snapshot too.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProfileRequest'
+      responses:
+        '200':
+          description: Profile updated successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserProfileResponse'
+  /api/v1/users/me/notifications:
+    get:
+      tags: [Users - Authenticated]
+      summary: List notifications for the current user
+      description: Returns the user's notification feed ordered from newest to oldest.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Notification list returned successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationListResponse'
