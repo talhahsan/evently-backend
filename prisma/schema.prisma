@@ -1,0 +1,258 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// Application roles used by auth, ACL, and organizer/admin workflows.
+enum Role {
+  ATTENDEE
+  ORGANIZER
+  ADMIN
+}
+
+/// Lifecycle states for events exposed in discovery and moderation flows.
+enum EventStatus {
+  DRAFT
+  PUBLISHED
+  CANCELLED
+  COMPLETED
+}
+
+/// Booking state tracked independently from payment status.
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  EXPIRED
+}
+
+/// Payment state placeholder until a real payment gateway is integrated.
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+/// Core account record used across auth, bookings, moderation, and notifications.
+model User {
+  id               String            @id @default(uuid())
+  email            String            @unique
+  passwordHash     String
+  fullName         String
+  avatarUrl        String?
+  role             Role              @default(ATTENDEE)
+  organizerEnabled Boolean           @default(false)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  organizerProfile OrganizerProfile?
+  bookings         Booking[]
+  favorites        Favorite[]
+  reviews          Review[]
+  notifications    Notification[]
+  managedEvents    Event[]           @relation("ManagedEvents")
+  checkIns         CheckIn[]         @relation("CheckedInBy")
+
+  @@index([role, organizerEnabled])
+}
+
+/// Optional organizer metadata kept separate from the base user account.
+model OrganizerProfile {
+  id          String   @id @default(uuid())
+  userId      String   @unique
+  displayName String
+  bio         String?
+  phoneNumber String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// Admin-managed event taxonomy used by discovery and filtering.
+model EventCategory {
+  id          String   @id @default(uuid())
+  name        String   @unique
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  events      Event[]
+}
+
+/// Physical location record reused by many events.
+model Venue {
+  id        String   @id @default(uuid())
+  name      String
+  address   String
+  city      String
+  country   String
+  capacity  Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  events    Event[]
+
+  @@unique([name, address])
+  @@index([city, country])
+}
+
+/// Public event record that anchors tickets, bookings, reviews, and check-ins.
+model Event {
+  id          String        @id @default(uuid())
+  title       String
+  slug        String        @unique
+  summary     String
+  description String
+  startAt     DateTime
+  endAt       DateTime
+  featured    Boolean       @default(false)
+  status      EventStatus   @default(DRAFT)
+  venueId     String
+  categoryId  String
+  organizerId String
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  category    EventCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  venue       Venue         @relation(fields: [venueId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  organizer   User          @relation("ManagedEvents", fields: [organizerId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  media       EventMedia[]
+  ticketTypes TicketType[]
+  bookings    Booking[]
+  favorites   Favorite[]
+  reviews     Review[]
+  checkIns    CheckIn[]
+
+  @@index([status, startAt(sort: Asc)])
+  @@index([featured, status, startAt(sort: Asc)])
+  @@index([organizerId, createdAt(sort: Desc)])
+  @@index([categoryId, startAt(sort: Asc)])
+  @@index([venueId, startAt(sort: Asc)])
+}
+
+/// Media attachments rendered on event cards and detail pages.
+model EventMedia {
+  id        String   @id @default(uuid())
+  eventId   String
+  url       String
+  altText   String?
+  createdAt DateTime @default(now())
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([eventId])
+}
+
+/// Sellable inventory for an event, one row per ticket tier.
+model TicketType {
+  id           String        @id @default(uuid())
+  eventId      String
+  name         String
+  price        Decimal       @db.Decimal(10, 2)
+  quantity     Int
+  soldCount    Int           @default(0)
+  salesStartAt DateTime
+  salesEndAt   DateTime
+  perUserLimit Int           @default(10)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  event        Event         @relation(fields: [eventId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  bookingItems BookingItem[]
+
+  @@unique([eventId, name])
+  @@index([eventId, salesStartAt, salesEndAt])
+}
+
+/// Top-level booking record created by an attendee for one event checkout.
+model Booking {
+  id            String        @id @default(uuid())
+  userId        String
+  eventId       String
+  bookingStatus BookingStatus @default(PENDING)
+  paymentStatus PaymentStatus @default(PENDING)
+  totalAmount   Decimal       @db.Decimal(10, 2)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  user          User          @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  event         Event         @relation(fields: [eventId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  items         BookingItem[]
+  checkIns      CheckIn[]
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([eventId, createdAt(sort: Desc)])
+  @@index([eventId, bookingStatus])
+}
+
+/// Line items that preserve the price and quantity per ticket tier at checkout time.
+model BookingItem {
+  id           String     @id @default(uuid())
+  bookingId    String
+  ticketTypeId String
+  quantity     Int
+  unitPrice    Decimal    @db.Decimal(10, 2)
+  booking      Booking    @relation(fields: [bookingId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  ticketType   TicketType @relation(fields: [ticketTypeId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([bookingId, ticketTypeId])
+  @@index([ticketTypeId])
+}
+
+/// Proof that a confirmed booking has been redeemed at the venue.
+model CheckIn {
+  id            String   @id @default(uuid())
+  bookingId     String
+  eventId       String
+  checkedInById String
+  checkedAt     DateTime @default(now())
+  booking       Booking  @relation(fields: [bookingId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  event         Event    @relation(fields: [eventId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  checkedInBy   User     @relation("CheckedInBy", fields: [checkedInById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([bookingId])
+  @@index([eventId, checkedAt(sort: Desc)])
+  @@index([checkedInById, checkedAt(sort: Desc)])
+}
+
+/// Attendee bookmark for saved events.
+model Favorite {
+  id        String   @id @default(uuid())
+  userId    String
+  eventId   String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([userId, eventId])
+  @@index([eventId, createdAt(sort: Desc)])
+}
+
+/// Attendee feedback, limited to one review per user per event.
+model Review {
+  id        String   @id @default(uuid())
+  userId    String
+  eventId   String
+  rating    Int
+  comment   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([userId, eventId])
+  @@index([eventId, createdAt(sort: Desc)])
+}
+
+/// User-facing inbox item for product and booking updates.
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String
+  title     String
+  body      String
+  readAt    DateTime?
+  metadata  Json?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([userId, readAt])
+}
