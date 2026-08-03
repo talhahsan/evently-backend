@@ -1,0 +1,72 @@
+paths:
+  /api/v1/categories:
+    get:
+      tags: [Catalog - Public]
+      summary: List event categories
+      description: Returns the full public category catalog sorted by name.
+      responses:
+        '200':
+          description: Category list returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoryListResponse'
+    post:
+      tags: [Catalog - Admin/Organizer]
+      summary: Create a category
+      description: Creates a category that can later be referenced by organizer event creation flows.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryRequest'
+      responses:
+        '201':
+          description: Category created successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoryResponse'
+        '403':
+          description: Caller does not have ACL access to create categories.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/venues:
+    get:
+      tags: [Catalog - Public]
+      summary: List venues
+      description: Returns the full venue catalog ordered by newest creation first.
+      responses:
+        '200':
+          description: Venue list returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VenueListResponse'
+    post:
+      tags: [Catalog - Admin/Organizer]
+      summary: Create a venue
+      description: |
+        Creates a venue that can be attached to later organizer event drafts.
+
+        This endpoint usually appears before `POST /api/v1/events` in organizer setup flows.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VenueRequest'
+      responses:
+        '201':
+          description: Venue created successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VenueResponse'
