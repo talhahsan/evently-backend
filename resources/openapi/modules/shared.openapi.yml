@@ -1,0 +1,1104 @@
+tags:
+  - name: Auth - Guest
+    description: |
+      Guest-only authentication endpoints used to start or renew a session.
+
+      Flow:
+      1. Call `POST /api/v1/auth/login` with email and password.
+      2. Store the returned access token and refresh token.
+      3. Send the access token as `Authorization: Bearer <token>` on protected APIs.
+      4. Call `POST /api/v1/auth/refresh` when the access token expires.
+      5. Call `POST /api/v1/auth/logout` to revoke the stored refresh token.
+  - name: Users - Authenticated
+    description: |
+      Current-user profile and notification endpoints for signed-in users.
+
+      Flow:
+      1. Authenticate through the auth module.
+      2. Read the current profile with `GET /api/v1/users/me`.
+      3. Update attendee or organizer-facing profile fields with `PATCH /api/v1/users/me`.
+      4. Read the latest notification feed with `GET /api/v1/users/me/notifications`.
+  - name: Catalog - Public
+    description: Public category and venue discovery endpoints used by guests and signed-in users.
+  - name: Catalog - Admin/Organizer
+    description: |
+      Management endpoints for categories and venues.
+
+      Flow:
+      1. Admins can create categories to shape event discovery.
+      2. Organizers or admins can create venues before event creation.
+      3. The resulting category and venue IDs are then used in event-creation APIs.
+  - name: Events - Public
+    description: Public discovery endpoints for featured, upcoming, paginated, and detail event views.
+  - name: Events - Organizer
+    description: |
+      Organizer-owned event drafting and publication endpoints.
+
+      Flow:
+      1. Create or confirm a venue and category.
+      2. Create a draft event with `POST /api/v1/events`.
+      3. Update it with `PATCH /api/v1/events/{id}` until the draft is ready.
+      4. Publish it with `PATCH /api/v1/events/{id}/publish`.
+      5. Use `GET /api/v1/organizer/events` for dashboard views.
+      6. If needed, move it back to draft with `PATCH /api/v1/events/{id}/unpublish`.
+  - name: Bookings - Attendee
+    description: |
+      Attendee booking endpoints for ticket purchase and booking history.
+
+      Flow:
+      1. Discover an event through the public event endpoints.
+      2. Read event detail to inspect ticket types and timing.
+      3. Create a booking with `POST /api/v1/bookings`.
+      4. Read booking history with `GET /api/v1/bookings`.
+      5. Read a single booking with `GET /api/v1/bookings/{id}` for confirmation or support flows.
+  - name: Check-in - Organizer
+    description: |
+      Organizer or admin validation endpoints for on-site ticket redemption.
+
+      Flow:
+      1. An attendee creates a confirmed booking.
+      2. Organizer staff identify the booking and event.
+      3. `POST /api/v1/check-ins` verifies booking ownership, event match, status, and duplicate usage.
+      4. A successful response marks the attendee as checked in and triggers a notification.
+  - name: Favorites - Attendee
+    description: |
+      Saved-event endpoints for attendee personalization.
+
+      Flow:
+      1. Discover events through the public event APIs.
+      2. Save an event with `POST /api/v1/favorites`.
+      3. Read the saved list with `GET /api/v1/favorites`.
+      4. Remove entries with `DELETE /api/v1/favorites/{eventId}`.
+  - name: Reviews - Attendee
+    description: |
+      Review creation endpoint restricted to confirmed attendees.
+
+      Flow:
+      1. The attendee must have a confirmed booking for the target event.
+      2. Call `POST /api/v1/reviews` with the event ID, rating, and comment.
+      3. Repeating the same call for the same event updates the prior review.
+  - name: Admin
+    description: Admin oversight endpoints for platform users and events.
+components:
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [success, message, code]
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+          example: Invalid credentials.
+        code:
+          type: string
+          example: AUTH_INVALID_CREDENTIALS
+        data:
+          nullable: true
+          example: null
+    MessageOnlyResponse:
+      type: object
+      required: [success, message, code, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        code:
+          type: string
+        data:
+          nullable: true
+          example: null
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          example: attendee@evently.local
+        password:
+          type: string
+          example: Pass123!
+    RefreshTokenRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.refresh
+    OrganizerProfileInput:
+      type: object
+      required: [displayName]
+      properties:
+        displayName:
+          type: string
+          example: Fortex Events
+        bio:
+          type: string
+          nullable: true
+          example: Community-first event organizer.
+        phoneNumber:
+          type: string
+          nullable: true
+          example: +1-555-0100
+    UpdateProfileRequest:
+      type: object
+      properties:
+        fullName:
+          type: string
+          example: Ayesha Khan
+        avatarUrl:
+          type: string
+          nullable: true
+          example: https://cdn.evently.local/avatars/ayesha.png
+        organizerEnabled:
+          type: boolean
+          example: true
+        organizerProfile:
+          $ref: '#/components/schemas/OrganizerProfileInput'
+    CategoryRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          example: Tech Meetup
+        description:
+          type: string
+          nullable: true
+          example: Events focused on engineering, product, and startups.
+    VenueRequest:
+      type: object
+      required: [name, address, city, country, capacity]
+      properties:
+        name:
+          type: string
+          example: Fortex Arena
+        address:
+          type: string
+          example: 123 Main Street
+        city:
+          type: string
+          example: Karachi
+        country:
+          type: string
+          example: Pakistan
+        capacity:
+          type: integer
+          example: 500
+    EventTicketTypeInput:
+      type: object
+      required: [name, price, quantity, salesStartAt, salesEndAt, perUserLimit]
+      properties:
+        name:
+          type: string
+          example: General Admission
+        price:
+          type: number
+          example: 49.99
+        quantity:
+          type: integer
+          example: 100
+        salesStartAt:
+          type: string
+          format: date-time
+          example: 2026-08-10T09:00:00.000Z
+        salesEndAt:
+          type: string
+          format: date-time
+          example: 2026-08-20T23:59:59.000Z
+        perUserLimit:
+          type: integer
+          example: 4
+    EventMediaInput:
+      type: object
+      required: [url]
+      properties:
+        url:
+          type: string
+          example: https://cdn.evently.local/events/launch-night/banner.jpg
+        altText:
+          type: string
+          nullable: true
+          example: Event banner
+    CreateEventRequest:
+      type: object
+      required: [title, slug, summary, description, startAt, endAt, categoryId, venueId, ticketTypes]
+      properties:
+        title:
+          type: string
+          example: Launch Night 2026
+        slug:
+          type: string
+          example: launch-night-2026
+        summary:
+          type: string
+          example: A short evening launch event for the local builder community.
+        description:
+          type: string
+          example: Full event description, agenda, guest speakers, and event policy text.
+        startAt:
+          type: string
+          format: date-time
+          example: 2026-08-21T18:00:00.000Z
+        endAt:
+          type: string
+          format: date-time
+          example: 2026-08-21T21:00:00.000Z
+        featured:
+          type: boolean
+          example: true
+        categoryId:
+          type: string
+          format: uuid
+        venueId:
+          type: string
+          format: uuid
+        media:
+          type: array
+          items:
+            $ref: '#/components/schemas/EventMediaInput'
+        ticketTypes:
+          type: array
+          items:
+            $ref: '#/components/schemas/EventTicketTypeInput'
+    UpdateEventRequest:
+      allOf:
+        - $ref: '#/components/schemas/CreateEventRequest'
+    CreateBookingItemRequest:
+      type: object
+      required: [ticketTypeId, quantity]
+      properties:
+        ticketTypeId:
+          type: string
+          format: uuid
+        quantity:
+          type: integer
+          minimum: 1
+          example: 2
+    CreateBookingRequest:
+      type: object
+      required: [eventId, items]
+      properties:
+        eventId:
+          type: string
+          format: uuid
+        paymentStatus:
+          type: string
+          enum: [PENDING, PAID, FAILED, REFUNDED]
+          example: PAID
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CreateBookingItemRequest'
+    CreateFavoriteRequest:
+      type: object
+      required: [eventId]
+      properties:
+        eventId:
+          type: string
+          format: uuid
+    CreateReviewRequest:
+      type: object
+      required: [eventId, rating, comment]
+      properties:
+        eventId:
+          type: string
+          format: uuid
+        rating:
+          type: integer
+          minimum: 1
+          maximum: 5
+          example: 5
+        comment:
+          type: string
+          example: Great event, smooth check-in, and strong speaker lineup.
+    CheckInRequest:
+      type: object
+      required: [bookingId, eventId]
+      properties:
+        bookingId:
+          type: string
+          format: uuid
+        eventId:
+          type: string
+          format: uuid
+    Category:
+      type: object
+      required: [id, name, description, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    Venue:
+      type: object
+      required: [id, name, address, city, country, capacity, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        address:
+          type: string
+        city:
+          type: string
+        country:
+          type: string
+        capacity:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    OrganizerSummary:
+      type: object
+      required: [id, fullName, email]
+      properties:
+        id:
+          type: string
+          format: uuid
+        fullName:
+          type: string
+        email:
+          type: string
+          format: email
+    EventMedia:
+      type: object
+      required: [id, eventId, url, altText, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        eventId:
+          type: string
+          format: uuid
+        url:
+          type: string
+        altText:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+    TicketType:
+      type: object
+      required: [id, eventId, name, price, quantity, soldCount, salesStartAt, salesEndAt, perUserLimit, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        eventId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        price:
+          type: string
+          example: "49.99"
+        quantity:
+          type: integer
+        soldCount:
+          type: integer
+        salesStartAt:
+          type: string
+          format: date-time
+        salesEndAt:
+          type: string
+          format: date-time
+        perUserLimit:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    Event:
+      type: object
+      required: [id, title, slug, summary, description, startAt, endAt, featured, status, venueId, categoryId, organizerId, createdAt, updatedAt, category, venue, organizer, media, ticketTypes]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        slug:
+          type: string
+        summary:
+          type: string
+        description:
+          type: string
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+        featured:
+          type: boolean
+        status:
+          type: string
+          enum: [DRAFT, PUBLISHED, CANCELLED, COMPLETED]
+        venueId:
+          type: string
+          format: uuid
+        categoryId:
+          type: string
+          format: uuid
+        organizerId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        category:
+          $ref: '#/components/schemas/Category'
+        venue:
+          $ref: '#/components/schemas/Venue'
+        organizer:
+          $ref: '#/components/schemas/OrganizerSummary'
+        media:
+          type: array
+          items:
+            $ref: '#/components/schemas/EventMedia'
+        ticketTypes:
+          type: array
+          items:
+            $ref: '#/components/schemas/TicketType'
+    BookingEvent:
+      type: object
+      required: [id, title, slug, summary, description, startAt, endAt, featured, status, venueId, categoryId, organizerId, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        slug:
+          type: string
+        summary:
+          type: string
+        description:
+          type: string
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+        featured:
+          type: boolean
+        status:
+          type: string
+          enum: [DRAFT, PUBLISHED, CANCELLED, COMPLETED]
+        venueId:
+          type: string
+          format: uuid
+        categoryId:
+          type: string
+          format: uuid
+        organizerId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    BookingItem:
+      type: object
+      required: [id, bookingId, ticketTypeId, quantity, unitPrice, ticketType]
+      properties:
+        id:
+          type: string
+          format: uuid
+        bookingId:
+          type: string
+          format: uuid
+        ticketTypeId:
+          type: string
+          format: uuid
+        quantity:
+          type: integer
+        unitPrice:
+          type: string
+          example: "49.99"
+        ticketType:
+          $ref: '#/components/schemas/TicketType'
+    Booking:
+      type: object
+      required: [id, userId, eventId, bookingStatus, paymentStatus, totalAmount, createdAt, updatedAt, items, event]
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        eventId:
+          type: string
+          format: uuid
+        bookingStatus:
+          type: string
+          enum: [PENDING, CONFIRMED, CANCELLED, EXPIRED]
+        paymentStatus:
+          type: string
+          enum: [PENDING, PAID, FAILED, REFUNDED]
+        totalAmount:
+          type: string
+          example: "99.98"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/BookingItem'
+        event:
+          $ref: '#/components/schemas/BookingEvent'
+    CheckIn:
+      type: object
+      required: [id, bookingId, eventId, checkedInById, checkedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        bookingId:
+          type: string
+          format: uuid
+        eventId:
+          type: string
+          format: uuid
+        checkedInById:
+          type: string
+          format: uuid
+        checkedAt:
+          type: string
+          format: date-time
+    FavoriteEvent:
+      type: object
+      required: [id, title, slug, summary, description, startAt, endAt, featured, status, venueId, categoryId, organizerId, createdAt, updatedAt, category, venue]
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        slug:
+          type: string
+        summary:
+          type: string
+        description:
+          type: string
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
+        featured:
+          type: boolean
+        status:
+          type: string
+          enum: [DRAFT, PUBLISHED, CANCELLED, COMPLETED]
+        venueId:
+          type: string
+          format: uuid
+        categoryId:
+          type: string
+          format: uuid
+        organizerId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        category:
+          $ref: '#/components/schemas/Category'
+        venue:
+          $ref: '#/components/schemas/Venue'
+    Favorite:
+      type: object
+      required: [id, userId, eventId, createdAt, event]
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        eventId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        event:
+          $ref: '#/components/schemas/FavoriteEvent'
+    Review:
+      type: object
+      required: [id, userId, eventId, rating, comment, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        eventId:
+          type: string
+          format: uuid
+        rating:
+          type: integer
+        comment:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    Notification:
+      type: object
+      required: [id, userId, title, body, readAt, metadata, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        body:
+          type: string
+        readAt:
+          type: string
+          format: date-time
+          nullable: true
+        metadata:
+          nullable: true
+          additionalProperties: true
+        createdAt:
+          type: string
+          format: date-time
+    OrganizerProfile:
+      type: object
+      required: [id, userId, displayName, bio, phoneNumber, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+        bio:
+          type: string
+          nullable: true
+        phoneNumber:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    UserProfile:
+      type: object
+      required: [id, email, fullName, avatarUrl, role, organizerEnabled, createdAt, updatedAt, organizerProfile, notifications]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        fullName:
+          type: string
+        avatarUrl:
+          type: string
+          nullable: true
+        role:
+          type: string
+          enum: [ATTENDEE, ORGANIZER, ADMIN]
+        organizerEnabled:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        organizerProfile:
+          allOf:
+            - $ref: '#/components/schemas/OrganizerProfile'
+          nullable: true
+        notifications:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+    AuthUser:
+      type: object
+      required: [id, email, fullName, role, organizerEnabled]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        fullName:
+          type: string
+        role:
+          type: string
+          enum: [ATTENDEE, ORGANIZER, ADMIN]
+        organizerEnabled:
+          type: boolean
+    AdminUser:
+      type: object
+      required: [id, email, fullName, avatarUrl, role, organizerEnabled, createdAt, updatedAt, organizerProfile]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        fullName:
+          type: string
+        avatarUrl:
+          type: string
+          nullable: true
+        role:
+          type: string
+          enum: [ATTENDEE, ORGANIZER, ADMIN]
+        organizerEnabled:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        organizerProfile:
+          allOf:
+            - $ref: '#/components/schemas/OrganizerProfile'
+          nullable: true
+    AuthResponse:
+      type: object
+      required: [success, message, code, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        code:
+          type: string
+        data:
+          type: object
+          required: [accessToken, refreshToken, user]
+          properties:
+            accessToken:
+              type: string
+            refreshToken:
+              type: string
+            user:
+              $ref: '#/components/schemas/AuthUser'
+    UserProfileResponse:
+      type: object
+      required: [success, message, code, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        code:
+          type: string
+        data:
+          $ref: '#/components/schemas/UserProfile'
+    NotificationListResponse:
+      type: object
+      required: [success, message, code, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        code:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+    CategoryListResponse:
+      type: object
+      required: [success, message, code, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        code:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Category'
+    CategoryResponse:
+      type: object
+      required: [success, message, code, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        code:
+          type: string
+        data:
+          $ref: '#/components/schemas/Category'
+    VenueListResponse:
+      type: object
+      required: [success, message, code, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        code:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Venue'
+    VenueResponse:
+      type: object
+      required: [success, message, code, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        code:
+          type: string
+        data:
+          $ref: '#/components/schemas/Venue'
+    EventResponse:
+      type: object
+      required: [success, message, code, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        code:
+          type: string
+        data:
+          $ref: '#/components/schemas/Event'
+    EventListResponse:
+      type: object
+      required: [success, message, code, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        code:
+          type: string
+        data:
+          type: object
+          required: [items, total, page, pageSize]
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Event'
+            total:
+              type: integer
+            page:
+              type: integer
+            pageSize:
+              type: integer
+    OrganizerEventsResponse:
+      type: object
+      required: [success, message, code, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        code:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
+    BookingResponse:
+      type: object
+      required: [success, message, code, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        code:
+          type: string
+        data:
+          $ref: '#/components/schemas/Booking'
+    BookingListResponse:
+      type: object
+      required: [success, message, code, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        code:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Booking'
+    CheckInResponse:
+      type: object
+      required: [success, message, code, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        code:
+          type: string
+        data:
+          $ref: '#/components/schemas/CheckIn'
+    FavoriteResponse:
+      type: object
+      required: [success, message, code, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        code:
+          type: string
+        data:
+          $ref: '#/components/schemas/Favorite'
+    FavoriteListResponse:
+      type: object
+      required: [success, message, code, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        code:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Favorite'
+    FavoriteDeleteResponse:
+      type: object
+      required: [success, message, code, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        code:
+          type: string
+        data:
+          type: object
+          required: [count]
+          properties:
+            count:
+              type: integer
+              example: 1
+    ReviewResponse:
+      type: object
+      required: [success, message, code, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        code:
+          type: string
+        data:
+          $ref: '#/components/schemas/Review'
+    AdminUsersResponse:
+      type: object
+      required: [success, message, code, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        code:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminUser'
+    AdminEventsResponse:
+      type: object
+      required: [success, message, code, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        message:
+          type: string
+        code:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Event'
