@@ -1,0 +1,107 @@
+paths:
+  /api/v1/bookings:
+    get:
+      tags: [Bookings - Attendee]
+      summary: List the current attendee bookings
+      description: Returns all bookings owned by the current attendee, newest first.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Booking list returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingListResponse'
+    post:
+      tags: [Bookings - Attendee]
+      summary: Create a booking
+      description: |
+        Creates a booking for a published event and validates ticket inventory, event ownership, per-user limits, and payment status handling.
+
+        Attendee flow:
+        1. Read event detail from `GET /api/v1/events/{id}`.
+        2. Choose ticket types from the returned `ticketTypes` list.
+        3. Submit them here to create the booking.
+        4. Read the booking back through the booking detail or booking list APIs.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBookingRequest'
+      responses:
+        '201':
+          description: Booking created successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingResponse'
+        '409':
+          description: Inventory, per-user limit, or duplicate check conditions blocked the booking workflow.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/bookings/{id}:
+    get:
+      tags: [Bookings - Attendee]
+      summary: Get booking detail for the current attendee
+      description: Returns one booking detail payload after verifying that the booking belongs to the authenticated attendee.
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Booking detail returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BookingResponse'
+        '404':
+          description: Booking not found for the current attendee.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/check-ins:
+    post:
+      tags: [Check-in - Organizer]
+      summary: Check in an attendee booking
+      description: |
+        Validates a booking against the supplied event, enforces confirmed status, prevents duplicate check-in, and records on-site attendance.
+
+        On-site flow:
+        1. Confirm the attendee has a booking.
+        2. Submit `bookingId` and `eventId`.
+        3. The API verifies event match, status, ownership rules, and prior check-in state.
+        4. A successful response means the booking has been redeemed.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CheckInRequest'
+      responses:
+        '200':
+          description: Check-in completed successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CheckInResponse'
+        '409':
+          description: The booking was already checked in or could not be checked in in its current state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
