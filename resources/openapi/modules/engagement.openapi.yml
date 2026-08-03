@@ -1,0 +1,87 @@
+paths:
+  /api/v1/favorites:
+    get:
+      tags: [Favorites - Attendee]
+      summary: List saved events
+      description: Returns the current attendee's saved events with lightweight event context for personalized discovery views.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Saved event list returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FavoriteListResponse'
+    post:
+      tags: [Favorites - Attendee]
+      summary: Save an event
+      description: Saves an event to the attendee's favorites list. Repeating the same request keeps the saved state idempotent.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateFavoriteRequest'
+      responses:
+        '201':
+          description: Event saved successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FavoriteResponse'
+  /api/v1/favorites/{eventId}:
+    delete:
+      tags: [Favorites - Attendee]
+      summary: Remove an event from saved items
+      description: Removes a saved event entry for the current attendee.
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: eventId
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Event removed from favorites.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FavoriteDeleteResponse'
+  /api/v1/reviews:
+    post:
+      tags: [Reviews - Attendee]
+      summary: Create or update a review for an attended event
+      description: |
+        Creates or updates the current attendee's review for an event, but only after the attendee has a confirmed booking for that event.
+
+        Flow:
+        1. The attendee completes a confirmed booking.
+        2. The client submits review content for the same event.
+        3. Re-submitting for the same event updates the prior review rather than creating a duplicate.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReviewRequest'
+      responses:
+        '201':
+          description: Review created or updated successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewResponse'
+        '400':
+          description: The attendee is not eligible to review the event.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
