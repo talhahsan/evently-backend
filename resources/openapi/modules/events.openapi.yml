@@ -1,0 +1,199 @@
+paths:
+  /api/v1/events:
+    get:
+      tags: [Events - Public]
+      summary: List published events
+      description: Returns paginated published events for discovery screens. The response includes full category, venue, organizer, media, and ticket type data.
+      parameters:
+        - in: query
+          name: page
+          description: One-based page number.
+          schema:
+            type: integer
+            minimum: 1
+            example: 1
+        - in: query
+          name: pageSize
+          description: Number of items per page.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            example: 10
+      responses:
+        '200':
+          description: Paginated event list returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventListResponse'
+    post:
+      tags: [Events - Organizer]
+      summary: Create a draft event
+      description: |
+        Creates an organizer-owned draft event with optional media and required ticket types.
+
+        Organizer flow:
+        1. Create or confirm a category and venue.
+        2. Create the draft here.
+        3. Update the draft as needed.
+        4. Publish it with `PATCH /api/v1/events/{id}/publish`.
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEventRequest'
+      responses:
+        '201':
+          description: Draft event created successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventResponse'
+        '403':
+          description: Caller does not have organizer-level access.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/events/featured:
+    get:
+      tags: [Events - Public]
+      summary: List featured upcoming events
+      description: Returns featured events that are already published and have not started yet.
+      responses:
+        '200':
+          description: Featured event list returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizerEventsResponse'
+  /api/v1/events/upcoming:
+    get:
+      tags: [Events - Public]
+      summary: List upcoming published events
+      description: Returns upcoming published events ordered by start date.
+      responses:
+        '200':
+          description: Upcoming event list returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizerEventsResponse'
+  /api/v1/events/{id}:
+    get:
+      tags: [Events - Public]
+      summary: Get public event detail
+      description: Returns a single event detail payload with organizer, venue, category, media, and ticket information.
+      parameters:
+        - in: path
+          name: id
+          required: true
+          description: Event UUID.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Event detail returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventResponse'
+        '404':
+          description: Event not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    patch:
+      tags: [Events - Organizer]
+      summary: Update an owned event
+      description: Updates organizer-controlled event fields on a draft or owned event.
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateEventRequest'
+      responses:
+        '200':
+          description: Event updated successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventResponse'
+        '403':
+          description: Caller is not allowed to mutate this event.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/v1/events/{id}/publish:
+    patch:
+      tags: [Events - Organizer]
+      summary: Publish an owned event
+      description: Publishes the target event so it becomes visible in public event discovery endpoints.
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Event published successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventResponse'
+  /api/v1/events/{id}/unpublish:
+    patch:
+      tags: [Events - Organizer]
+      summary: Move an event back to draft
+      description: Removes the event from public discovery by moving it back to draft status.
+      security:
+        - BearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Event moved back to draft successfully.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EventResponse'
+  /api/v1/organizer/events:
+    get:
+      tags: [Events - Organizer]
+      summary: List events owned by the current organizer
+      description: Returns all events owned by the current organizer for dashboard and back-office screens.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Organizer event list returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrganizerEventsResponse'
