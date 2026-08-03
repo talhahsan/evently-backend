@@ -1,0 +1,29 @@
+paths:
+  /api/v1/admin/users:
+    get:
+      tags: [Admin]
+      summary: List platform users
+      description: Returns the admin-facing user list with organizer profile context when present.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Admin user list returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUsersResponse'
+  /api/v1/admin/events:
+    get:
+      tags: [Admin]
+      summary: List platform events
+      description: Returns the full admin event list for moderation and oversight workflows.
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Admin event list returned.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminEventsResponse'
